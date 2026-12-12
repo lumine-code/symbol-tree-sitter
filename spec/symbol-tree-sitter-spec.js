@@ -784,7 +784,57 @@ describe("TreeSitterProvider", () => {
     provider.destroy();
   });
 
-  for (const event of ["onDidChangeText", "onDidChangeGrammar", "onDidDestroy"]) {
+  it("retires earlier subscriptions if the editor fails while wiring a request", async () => {
+    const dispose = jasmine.createSpy("dispose");
+    const editor = queryEditor({
+      onDidChangeGrammar: () => ({ dispose }),
+      onDidChangePath() {
+        throw new Error("editor detached");
+      },
+    });
+    await expectAsync(
+      provider.getDocumentSymbols(editor, {
+        sourceId: "symbol-tree-sitter",
+        timeoutMs: 10000,
+      }),
+    ).toBeRejectedWithError("editor detached");
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(provider.pendingSymbolRequests.size).toBe(0);
+  });
+
+  it("retires an unresponsive path request on rename before touching a late reply", async () => {
+    const pending = Promise.withResolvers();
+    const read = jasmine.createSpy("path conversion");
+    let renamed;
+    const editor = queryEditor({
+      getGrammar: () => ({ queryPaths: { tagsQuerySupportsLocalPath: true } }),
+      onDidChangePath(callback) {
+        renamed = callback;
+        return { dispose() {} };
+      },
+      analyzeSyntax: () => pending.promise,
+    });
+    const request = provider.getDocumentSymbolPath(editor, [0, 0], {
+      sourceId: "symbol-tree-sitter",
+      timeoutMs: 0,
+    });
+    renamed();
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(provider.pendingSymbolRequests.size).toBe(0);
+    } finally {
+      pending.resolve({ map: read });
+    }
+    await expectAsync(request).toBeResolvedTo(null);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  for (const event of [
+    "onDidChangeText",
+    "onDidChangeGrammar",
+    "onDidChangePath",
+    "onDidDestroy",
+  ]) {
     it(`discards a request invalidated by ${event} before reading captured nodes`, async () => {
       let cancel;
       let finishCaptures;
