@@ -1,9 +1,11 @@
+const { mock, beforeEach, describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
 const temp = require("@lumine-code/fs-temp");
 let TreeSitterProvider;
 beforeEach(() => {
-  TreeSitterProvider = require("../lib/tree-sitter-provider");
+  TreeSitterProvider = require("../../lib/tree-sitter-provider");
 });
 
 // Just for syntax highlighting.
@@ -16,7 +18,7 @@ function getEditor() {
 }
 
 async function setQueryForTest(grammar, queryType, contents) {
-  await getEditor().analyzeSyntax(require.resolve("./helpers/query-fixture"), "setQuery", {
+  await getEditor().analyzeSyntax(require.resolve("../../spec/helpers/query-fixture"), "setQuery", {
     scopeName: grammar.scopeName,
     queryType,
     contents,
@@ -86,8 +88,8 @@ describe("TreeSitterProvider", () => {
     }
   });
 
-  it("requests one point via the syntax facade and restores the returned coordinates", async () => {
-    const analyzeSyntax = jasmine.createSpy("analyzeSyntax").and.resolveTo([
+  it("requests one point via the syntax facade and restores the returned coordinates", async (t) => {
+    const analyzeSyntax = t.mock.fn(async () => [
       {
         name: "inside",
         position: [1, 2],
@@ -105,54 +107,55 @@ describe("TreeSitterProvider", () => {
     const path = await provider.getDocumentSymbolPath(host, [2, 4], {
       sourceId: "symbol-tree-sitter",
     });
-    expect(analyzeSyntax).toHaveBeenCalledTimes(1);
-    expect(analyzeSyntax.calls.mostRecent().args.slice(0, 3)).toEqual([
-      require.resolve("../lib/syntax-analysis"),
+    assert.equal(analyzeSyntax.mock.callCount(), 1);
+    assert.deepEqual(analyzeSyntax.mock.calls.at(-1).arguments.slice(0, 3), [
+      require.resolve("../../lib/syntax-analysis"),
       "symbolPath",
       { position: [2, 4] },
     ]);
-    expect(analyzeSyntax.calls.mostRecent().args[3].signal.aborted).toBeFalse();
-    expect(path[0].position.isEqual([1, 2])).toBeTrue();
-    expect(
+    assert.equal(analyzeSyntax.mock.calls.at(-1).arguments[3].signal.aborted, false);
+    assert.equal(path[0].position.isEqual([1, 2]), true);
+    assert.equal(
       path[0].range.isEqual([
         [1, 2],
         [4, 1],
       ]),
-    ).toBeTrue();
-    expect(await provider.getDocumentSymbolPath(host, [2, 4], { sourceId: "foreign" })).toBeNull();
+      true,
+    );
+    assert.equal(await provider.getDocumentSymbolPath(host, [2, 4], { sourceId: "foreign" }), null);
   });
 
   it("publishes only the document service and replaces its destroyed generation on reactivation", async () => {
     let pkg = await lumine.packages.activatePackage("symbol-tree-sitter");
     const first = pkg.mainModule.provideDocumentSymbolProvider();
-    expect(pkg.mainModule.provideDocumentSymbolProvider()).toBe(first);
-    expect(typeof first.getDocumentSymbols).toBe("function");
-    expect(typeof first.onDidInvalidateDocumentSymbols).toBe("function");
-    expect(pkg.metadata.providedServices["symbol.workspace-provider"]).toBeUndefined();
-    expect(pkg.metadata.providedServices["symbol.definition-provider"]).toBeUndefined();
+    assert.equal(pkg.mainModule.provideDocumentSymbolProvider(), first);
+    assert.equal(typeof first.getDocumentSymbols, "function");
+    assert.equal(typeof first.onDidInvalidateDocumentSymbols, "function");
+    assert.equal(pkg.metadata.providedServices["symbol.workspace-provider"], undefined);
+    assert.equal(pkg.metadata.providedServices["symbol.definition-provider"], undefined);
     await lumine.packages.deactivatePackage("symbol-tree-sitter");
-    expect(first.destroyed).toBe(true);
+    assert.equal(first.destroyed, true);
     pkg = await lumine.packages.activatePackage("symbol-tree-sitter");
-    expect(pkg.mainModule.provideDocumentSymbolProvider()).not.toBe(first);
-    expect(pkg.mainModule.provideDocumentSymbolProvider().destroyed).toBe(false);
+    assert.notEqual(pkg.mainModule.provideDocumentSymbolProvider(), first);
+    assert.equal(pkg.mainModule.provideDocumentSymbolProvider().destroyed, false);
   });
 
-  it("declines failed syntax before querying and resumes after syntax recovers", async () => {
+  it("declines failed syntax before querying and resumes after syntax recovers", async (t) => {
     let available = false;
     const editor = queryEditor({
       getSyntaxAvailability: () => ({ available, reason: available ? null : "failure" }),
-      hasGrammarQuery: jasmine.createSpy("query").and.returnValue(true),
-      analyzeSyntax: jasmine.createSpy("analysis").and.resolveTo({ count: 0 }),
+      hasGrammarQuery: t.mock.fn(() => true),
+      analyzeSyntax: t.mock.fn(async () => ({ count: 0 })),
     });
     provider = new TreeSitterProvider();
-    expect(provider.getDocumentSymbolSources(editor)).toEqual([]);
-    expect(await readDocumentSymbols(editor)).toBeNull();
-    expect(editor.hasGrammarQuery).not.toHaveBeenCalled();
-    expect(editor.analyzeSyntax).not.toHaveBeenCalled();
+    assert.deepEqual(provider.getDocumentSymbolSources(editor), []);
+    assert.equal(await readDocumentSymbols(editor), null);
+    assert.ok(!(editor.hasGrammarQuery.mock.callCount() > 0));
+    assert.ok(!(editor.analyzeSyntax.mock.callCount() > 0));
     available = true;
-    expect(provider.getDocumentSymbolSources(editor).length).toBe(1);
-    expect(await readDocumentSymbols(editor)).toEqual([]);
-    expect(editor.analyzeSyntax).toHaveBeenCalledTimes(1);
+    assert.equal(provider.getDocumentSymbolSources(editor).length, 1);
+    assert.deepEqual(await readDocumentSymbols(editor), []);
+    assert.equal(editor.analyzeSyntax.mock.callCount(), 1);
   });
 
   it("uses only the public editor syntax-analysis facade", () => {
@@ -167,19 +170,19 @@ describe("TreeSitterProvider", () => {
       whenGrammarSettled() {},
     });
     const provider = new TreeSitterProvider();
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     provider.destroy();
   });
 
-  it("describes its stable source and declines another source ID", async () => {
+  it("describes its stable source and declines another source ID", async (t) => {
     const editor = queryEditor({
       hasGrammarQuery: () => true,
       getGrammar: () => ({}),
       whenGrammarSettled() {},
-      getGrammarQueryCaptureGroups: jasmine.createSpy("captures").and.resolveTo([{ captures: [] }]),
+      getGrammarQueryCaptureGroups: t.mock.fn(async () => [{ captures: [] }]),
     });
     const provider = new TreeSitterProvider();
-    expect(provider.getDocumentSymbolSources(editor)).toEqual([
+    assert.deepEqual(provider.getDocumentSymbolSources(editor), [
       {
         id: "symbol-tree-sitter",
         name: "Tree-sitter",
@@ -189,9 +192,9 @@ describe("TreeSitterProvider", () => {
         execution: "local",
       },
     ]);
-    expect(await provider.getDocumentSymbols(editor, { sourceId: "ide:any" })).toBeNull();
-    expect(await provider.getDocumentSymbols(editor)).toBeNull();
-    expect(editor.getGrammarQueryCaptureGroups).not.toHaveBeenCalled();
+    assert.equal(await provider.getDocumentSymbols(editor, { sourceId: "ide:any" }), null);
+    assert.equal(await provider.getDocumentSymbols(editor), null);
+    assert.ok(!(editor.getGrammarQueryCaptureGroups.mock.callCount() > 0));
     provider.destroy();
   });
 
@@ -204,13 +207,13 @@ describe("TreeSitterProvider", () => {
     });
     const provider = new TreeSitterProvider();
     const source = provider.getDocumentSymbolSources(editor)[0];
-    expect(source.id).toBe("symbol-tree-sitter");
-    expect(source.state).toBe("ready");
-    expect(source.message).toBeUndefined();
+    assert.equal(source.id, "symbol-tree-sitter");
+    assert.equal(source.state, "ready");
+    assert.equal(source.message, undefined);
     provider.destroy();
   });
 
-  it("invalidates a cold editor once an injected tags query appears", async () => {
+  it("invalidates a cold editor once an injected tags query appears", async (t) => {
     let resolveSettlement;
     const settlement = new Promise((resolve) => (resolveSettlement = resolve));
     let hasTagsQuery = false;
@@ -219,46 +222,46 @@ describe("TreeSitterProvider", () => {
       hasGrammarQuery: () => hasTagsQuery,
       getGrammar: () => grammar,
       getGrammarQueryCaptureGroups() {},
-      whenGrammarSettled: jasmine.createSpy("whenGrammarSettled").and.returnValue(settlement),
+      whenGrammarSettled: t.mock.fn(() => settlement),
     });
     const provider = new TreeSitterProvider();
     const events = [];
     provider.onDidInvalidateDocumentSymbols((event) => events.push(event));
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(editor.whenGrammarSettled).toHaveBeenCalledTimes(1);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(editor.whenGrammarSettled.mock.callCount(), 1);
     hasTagsQuery = true;
     resolveSettlement(true);
     await settlement;
     await Promise.resolve();
 
-    expect(events).toEqual([{ editor }]);
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(events.length).toBe(1);
+    assert.deepEqual(events, [{ editor }]);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(events.length, 1);
     provider.destroy();
   });
 
-  it("claims a root tags-query declaration before its grammar settles", () => {
+  it("claims a root tags-query declaration before its grammar settles", (t) => {
     const grammar = {};
     const editor = queryEditor({
       hasGrammarQuery: () => true,
       getGrammar: () => grammar,
       getGrammarQueryCaptureGroups() {},
-      whenGrammarSettled: jasmine.createSpy("whenGrammarSettled"),
+      whenGrammarSettled: t.mock.fn(),
     });
     const provider = new TreeSitterProvider();
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(editor.whenGrammarSettled).not.toHaveBeenCalled();
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.ok(!(editor.whenGrammarSettled.mock.callCount() > 0));
     provider.destroy();
   });
 
-  it("deduplicates only an in-flight no-query wait and watches the same grammar again", async () => {
+  it("deduplicates only an in-flight no-query wait and watches the same grammar again", async (t) => {
     let hasTagsQuery = false;
     const grammar = {};
     const waits = [];
-    const whenGrammarSettled = jasmine.createSpy("whenGrammarSettled").and.callFake(
+    const whenGrammarSettled = t.mock.fn(
       ({ signal }) =>
         new Promise((resolve) => {
           waits.push({ resolve, signal });
@@ -272,31 +275,34 @@ describe("TreeSitterProvider", () => {
       whenGrammarSettled,
     });
     const provider = new TreeSitterProvider();
-    const invalidate = jasmine.createSpy("invalidate");
+    const invalidate = t.mock.fn();
     provider.onDidInvalidateDocumentSymbols(invalidate);
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(whenGrammarSettled).toHaveBeenCalledTimes(1);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(whenGrammarSettled.mock.callCount(), 1);
     waits[0].resolve(true);
     await Promise.resolve();
     await Promise.resolve();
-    expect(invalidate).not.toHaveBeenCalled();
+    assert.ok(!(invalidate.mock.callCount() > 0));
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(whenGrammarSettled).toHaveBeenCalledTimes(2);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(whenGrammarSettled.mock.callCount(), 2);
     hasTagsQuery = true;
     waits[1].resolve(true);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(invalidate).toHaveBeenCalledOnceWith({ editor });
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.deepEqual(
+      invalidate.mock.calls.map((call) => call.arguments),
+      [[{ editor }]],
+    );
+    assert.equal(sourceScore(provider, editor), 0.999);
     provider.destroy();
   });
 
-  it("does not watch a null grammar or restart after provider destruction", () => {
-    const whenGrammarSettled = jasmine.createSpy("whenGrammarSettled");
+  it("does not watch a null grammar or restart after provider destruction", (t) => {
+    const whenGrammarSettled = t.mock.fn();
     const editor = queryEditor({
       hasGrammarQuery: () => false,
       getGrammar: () => lumine.grammars.nullGrammar,
@@ -305,16 +311,16 @@ describe("TreeSitterProvider", () => {
     });
     const provider = new TreeSitterProvider();
 
-    expect(sourceScore(provider, editor)).toBe(false);
-    expect(whenGrammarSettled).not.toHaveBeenCalled();
+    assert.equal(sourceScore(provider, editor), false);
+    assert.ok(!(whenGrammarSettled.mock.callCount() > 0));
     provider.destroy();
-    expect(sourceScore(provider, editor)).toBe(false);
-    expect(whenGrammarSettled).not.toHaveBeenCalled();
+    assert.equal(sourceScore(provider, editor), false);
+    assert.ok(!(whenGrammarSettled.mock.callCount() > 0));
   });
 
-  it("watches again when the root grammar identity changes", async () => {
+  it("watches again when the root grammar identity changes", async (t) => {
     let grammar = {};
-    const whenGrammarSettled = jasmine.createSpy("whenGrammarSettled").and.resolveTo(true);
+    const whenGrammarSettled = t.mock.fn(async () => true);
     const editor = queryEditor({
       hasGrammarQuery: () => false,
       getGrammar: () => grammar,
@@ -323,16 +329,16 @@ describe("TreeSitterProvider", () => {
     });
     const provider = new TreeSitterProvider();
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     await Promise.resolve();
     await Promise.resolve();
-    expect(whenGrammarSettled).toHaveBeenCalledTimes(1);
+    assert.equal(whenGrammarSettled.mock.callCount(), 1);
 
     grammar = {};
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     await Promise.resolve();
     await Promise.resolve();
-    expect(whenGrammarSettled).toHaveBeenCalledTimes(2);
+    assert.equal(whenGrammarSettled.mock.callCount(), 2);
     provider.destroy();
   });
 
@@ -358,30 +364,30 @@ describe("TreeSitterProvider", () => {
     const events = [];
     provider.onDidInvalidateDocumentSymbols((event) => events.push(event));
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(waits.length).toBe(1);
-    expect(waits[0].grammar).toBe(grammarA);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(waits.length, 1);
+    assert.equal(waits[0].grammar, grammarA);
 
     grammar = grammarB;
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(waits.length).toBe(2);
-    expect(waits[0].signal.aborted).toBe(true);
-    expect(waits[1].grammar).toBe(grammarB);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(waits.length, 2);
+    assert.equal(waits[0].signal.aborted, true);
+    assert.equal(waits[1].grammar, grammarB);
 
     hasTagsQuery = true;
     waits[1].resolve(true);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(events).toEqual([{ editor }]);
-    expect(provider.pendingGrammarSettlements.size).toBe(0);
+    assert.deepEqual(events, [{ editor }]);
+    assert.equal(provider.pendingGrammarSettlements.size, 0);
     provider.destroy();
   });
 
-  it("restarts an in-flight waiter when the grammar registry invalidates the same root", async () => {
+  it("restarts an in-flight waiter when the grammar registry invalidates the same root", async (t) => {
     let grammarAdded;
-    const grammarSubscription = { dispose: jasmine.createSpy("grammar subscription dispose") };
-    spyOn(lumine.grammars, "onDidAddGrammar").and.callFake((callback) => {
+    const grammarSubscription = { dispose: t.mock.fn() };
+    t.mock.method(lumine.grammars, "onDidAddGrammar", (callback) => {
       grammarAdded = callback;
       return grammarSubscription;
     });
@@ -409,25 +415,25 @@ describe("TreeSitterProvider", () => {
       }
     });
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
-    expect(waits.length).toBe(1);
+    assert.equal(sourceScore(provider, editor), 0.999);
+    assert.equal(waits.length, 1);
 
     grammarAdded();
-    expect(waits[0].signal.aborted).toBe(true);
-    expect(waits.length).toBe(2);
+    assert.equal(waits[0].signal.aborted, true);
+    assert.equal(waits.length, 2);
 
     hasTagsQuery = true;
     waits[1].resolve(true);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(events).toEqual([{ editor: null }, { editor }]);
-    expect(provider.pendingGrammarSettlements.size).toBe(0);
+    assert.deepEqual(events, [{ editor: null }, { editor }]);
+    assert.equal(provider.pendingGrammarSettlements.size, 0);
     provider.destroy();
-    expect(grammarSubscription.dispose).toHaveBeenCalledTimes(1);
+    assert.equal(grammarSubscription.dispose.mock.callCount(), 1);
   });
 
-  it("invalidates the provider for grammar add, update, and removal", async () => {
+  it("invalidates the provider for grammar add, update, and removal", async (t) => {
     const callbacks = {};
     const listenerDisposables = {};
     for (const [methodName, eventName] of [
@@ -435,8 +441,8 @@ describe("TreeSitterProvider", () => {
       ["onDidUpdateGrammar", "update"],
       ["onDidRemoveGrammar", "remove"],
     ]) {
-      listenerDisposables[eventName] = { dispose: jasmine.createSpy(`${eventName} dispose`) };
-      spyOn(lumine.grammars, methodName).and.callFake((callback) => {
+      listenerDisposables[eventName] = { dispose: mock.fn() };
+      t.mock.method(lumine.grammars, methodName, (callback) => {
         callbacks[eventName] = callback;
         return listenerDisposables[eventName];
       });
@@ -454,27 +460,27 @@ describe("TreeSitterProvider", () => {
     const events = [];
     provider.onDidInvalidateDocumentSymbols((event) => events.push(event));
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     await Promise.resolve();
     await Promise.resolve();
-    expect(provider.pendingGrammarSettlements.size).toBe(0);
+    assert.equal(provider.pendingGrammarSettlements.size, 0);
 
     hasTagsQuery = true;
     callbacks.add();
-    expect(events).toEqual([{ editor: null }]);
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.deepEqual(events, [{ editor: null }]);
+    assert.equal(sourceScore(provider, editor), 0.999);
 
     callbacks.update();
     callbacks.remove();
-    expect(events).toEqual([{ editor: null }, { editor: null }, { editor: null }]);
+    assert.deepEqual(events, [{ editor: null }, { editor: null }, { editor: null }]);
 
     provider.destroy();
     for (const disposable of Object.values(listenerDisposables)) {
-      expect(disposable.dispose).toHaveBeenCalledTimes(1);
+      assert.equal(disposable.dispose.mock.callCount(), 1);
     }
   });
 
-  it("aborts a pending cold-start watch when destroyed", async () => {
+  it("aborts a pending cold-start watch when destroyed", async (t) => {
     let watchedSignal;
     let settlementPromise;
     const grammar = {};
@@ -491,20 +497,20 @@ describe("TreeSitterProvider", () => {
       },
     });
     const provider = new TreeSitterProvider();
-    const invalidate = jasmine.createSpy("invalidate");
+    const invalidate = t.mock.fn();
     provider.onDidInvalidateDocumentSymbols(invalidate);
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     provider.destroy();
     await settlementPromise;
     await Promise.resolve();
 
-    expect(watchedSignal.aborted).toBe(true);
-    expect(invalidate).not.toHaveBeenCalled();
-    expect(provider.pendingGrammarSettlements.size).toBe(0);
+    assert.equal(watchedSignal.aborted, true);
+    assert.ok(!(invalidate.mock.callCount() > 0));
+    assert.equal(provider.pendingGrammarSettlements.size, 0);
   });
 
-  it("does not invalidate when the grammar changes during a cold-start watch", async () => {
+  it("does not invalidate when the grammar changes during a cold-start watch", async (t) => {
     let resolveSettlement;
     let hasTagsQuery = false;
     let grammar = {};
@@ -518,34 +524,32 @@ describe("TreeSitterProvider", () => {
         }),
     });
     const provider = new TreeSitterProvider();
-    const invalidate = jasmine.createSpy("invalidate");
+    const invalidate = t.mock.fn();
     provider.onDidInvalidateDocumentSymbols(invalidate);
 
-    expect(sourceScore(provider, editor)).toBe(0.999);
+    assert.equal(sourceScore(provider, editor), 0.999);
     hasTagsQuery = true;
     grammar = {};
     resolveSettlement(false);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(invalidate).not.toHaveBeenCalled();
-    expect(provider.pendingGrammarSettlements.size).toBe(0);
+    assert.ok(!(invalidate.mock.callCount() > 0));
+    assert.equal(provider.pendingGrammarSettlements.size, 0);
     provider.destroy();
   });
 
-  it("passes the abort signal to capture collection", async () => {
+  it("passes the abort signal to capture collection", async (t) => {
     const controller = new AbortController();
-    const whenGrammarSettled = jasmine.createSpy("whenGrammarSettled").and.resolveTo(true);
+    const whenGrammarSettled = t.mock.fn(async () => true);
     let finishCaptures;
-    const getGrammarQueryCaptureGroups = jasmine
-      .createSpy("getGrammarQueryCaptureGroups")
-      .and.callFake(
-        (_queryType, { signal }) =>
-          new Promise((resolve) => {
-            signal.addEventListener("abort", () => resolve([]), { once: true });
-            finishCaptures = resolve;
-          }),
-      );
+    const getGrammarQueryCaptureGroups = t.mock.fn(
+      (_queryType, { signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve([]), { once: true });
+          finishCaptures = resolve;
+        }),
+    );
     const editor = queryEditor({
       hasGrammarQuery: () => true,
       getGrammarQueryCaptureGroups,
@@ -557,14 +561,14 @@ describe("TreeSitterProvider", () => {
       sourceId: "symbol-tree-sitter",
       signal: controller.signal,
     });
-    expect(finishCaptures).toBeDefined();
+    assert.notEqual(finishCaptures, undefined);
     controller.abort();
 
-    await expectAsync(symbolsPromise).toBeResolvedTo(null);
-    expect(whenGrammarSettled).not.toHaveBeenCalled();
-    const [queryType, options] = getGrammarQueryCaptureGroups.calls.mostRecent().args;
-    expect(queryType).toBe("tagsQuery");
-    expect(options.signal.aborted).toBe(true);
+    await assert.deepEqual(await symbolsPromise, null);
+    assert.ok(!(whenGrammarSettled.mock.callCount() > 0));
+    const [queryType, options] = getGrammarQueryCaptureGroups.mock.calls.at(-1).arguments;
+    assert.equal(queryType, "tagsQuery");
+    assert.equal(options.signal.aborted, true);
     provider.destroy();
   });
 
@@ -587,11 +591,11 @@ describe("TreeSitterProvider", () => {
       timeoutMs: 5,
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(finished).toBe(false);
-    expect(requests[0].signal.aborted).toBe(false);
-    expect(requests[1].signal.aborted).toBe(true);
+    assert.equal(finished, false);
+    assert.equal(requests[0].signal.aborted, false);
+    assert.equal(requests[1].signal.aborted, true);
     requests[1].resolve([]);
-    await expectAsync(timed).toBeResolvedTo(null);
+    await assert.deepEqual(await timed, null);
     requests[0].resolve([
       {
         captures: [
@@ -599,11 +603,14 @@ describe("TreeSitterProvider", () => {
         ],
       },
     ]);
-    expect((await request).map(({ name }) => name)).toEqual(["slowLocal"]);
-    expect(provider.pendingSymbolRequests.size).toBe(0);
+    assert.deepEqual(
+      (await request).map(({ name }) => name),
+      ["slowLocal"],
+    );
+    assert.equal(provider.pendingSymbolRequests.size, 0);
   });
 
-  it("cancels a local capture request on edit even with its deadline disabled", async () => {
+  it("cancels a local capture request on edit even with its deadline disabled", async (t) => {
     let changed;
     let finishCaptures;
     let requestedSignal;
@@ -621,16 +628,16 @@ describe("TreeSitterProvider", () => {
         return new Promise((resolve) => (finishCaptures = resolve));
       },
     });
-    const invalidated = jasmine.createSpy("invalidated");
+    const invalidated = t.mock.fn();
     provider.onDidInvalidateDocumentSymbols(invalidated);
     const request = provider.getDocumentSymbols(editor, {
       sourceId: "symbol-tree-sitter",
       timeoutMs: 0,
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(requestedSignal.aborted).toBe(false);
+    assert.equal(requestedSignal.aborted, false);
     changed();
-    expect(requestedSignal.aborted).toBe(true);
+    assert.equal(requestedSignal.aborted, true);
     finishCaptures([
       {
         captures: [
@@ -642,23 +649,29 @@ describe("TreeSitterProvider", () => {
         ],
       },
     ]);
-    await expectAsync(request).toBeResolvedTo(null);
-    expect(invalidated).toHaveBeenCalledWith({ editor });
-    expect(provider.pendingSymbolRequests.size).toBe(0);
+    await assert.deepEqual(await request, null);
+    assert.equal(
+      invalidated.mock.calls.some(
+        ({ arguments: args }) =>
+          args.length === 1 && args[0].editor === editor && Object.keys(args[0]).length === 1,
+      ),
+      true,
+    );
+    assert.equal(provider.pendingSymbolRequests.size, 0);
   });
 
-  it("keeps pending capture work when soft wrapping resets only the display layer", async () => {
+  it("keeps pending capture work when soft wrapping resets only the display layer", async (t) => {
     const editor = lumine.workspace.buildTextEditor();
     editor.setText("function UnchangedSource() {}\n");
     const originalText = editor.getText();
-    const displayChanged = jasmine.createSpy("display changed");
-    const textChanged = jasmine.createSpy("text changed");
+    const displayChanged = t.mock.fn();
+    const textChanged = t.mock.fn();
     const displaySubscription = editor.onDidChange(displayChanged);
     const textSubscription = editor.getBuffer().onDidChangeText(textChanged);
-    const invalidated = jasmine.createSpy("invalidated");
+    const invalidated = t.mock.fn();
     provider.onDidInvalidateDocumentSymbols(invalidated);
     let release, requestedSignal;
-    spyOn(editor, "analyzeSyntax").and.callFake((_module, _method, _params, { signal }) => {
+    t.mock.method(editor, "analyzeSyntax", (_module, _method, _params, { signal }) => {
       requestedSignal = signal;
       return new Promise((resolve) => (release = resolve));
     });
@@ -669,23 +682,26 @@ describe("TreeSitterProvider", () => {
     let editedRequest;
     try {
       editor.setSoftWrapped(!editor.isSoftWrapped());
-      expect(displayChanged).toHaveBeenCalled();
-      expect(textChanged).not.toHaveBeenCalled();
-      expect(editor.getText()).toBe(originalText);
-      expect(requestedSignal.aborted).toBe(false);
-      expect(invalidated).not.toHaveBeenCalled();
+      assert.ok(displayChanged.mock.callCount() > 0);
+      assert.ok(!(textChanged.mock.callCount() > 0));
+      assert.equal(editor.getText(), originalText);
+      assert.equal(requestedSignal.aborted, false);
+      assert.ok(!(invalidated.mock.callCount() > 0));
       release({ count: 0 });
-      await expectAsync(request).toBeResolvedTo([]);
+      await assert.deepEqual(await request, []);
       editedRequest = provider.getDocumentSymbols(editor, {
         sourceId: "symbol-tree-sitter",
         timeoutMs: 0,
       });
       editor.getBuffer().append("// changed source\n");
-      expect(textChanged).toHaveBeenCalledTimes(1);
-      expect(requestedSignal.aborted).toBe(true);
-      expect(invalidated).toHaveBeenCalledOnceWith({ editor });
+      assert.equal(textChanged.mock.callCount(), 1);
+      assert.equal(requestedSignal.aborted, true);
+      assert.deepEqual(
+        invalidated.mock.calls.map((call) => call.arguments),
+        [[{ editor }]],
+      );
       release({ count: 0 });
-      await expectAsync(editedRequest).toBeResolvedTo(null);
+      await assert.deepEqual(await editedRequest, null);
     } finally {
       release?.({ count: 0 });
       await Promise.all([request, editedRequest]);
@@ -728,7 +744,7 @@ describe("TreeSitterProvider", () => {
     grammarChanged();
     finishCaptureRequest();
 
-    await expectAsync(symbolsPromise).toBeResolvedTo(null);
+    await assert.deepEqual(await symbolsPromise, null);
     provider.destroy();
   });
 
@@ -749,17 +765,23 @@ describe("TreeSitterProvider", () => {
       sourceId: "symbol-tree-sitter",
       signal: new AbortController().signal,
     });
-    expect(symbols.map(({ name }) => name)).toEqual(["root", "injected"]);
-    expect(symbols.map(({ position }) => position.serialize())).toEqual([
-      [0, 0],
-      [2, 0],
-    ]);
+    assert.deepEqual(
+      symbols.map(({ name }) => name),
+      ["root", "injected"],
+    );
+    assert.deepEqual(
+      symbols.map(({ position }) => position.serialize()),
+      [
+        [0, 0],
+        [2, 0],
+      ],
+    );
     provider.destroy();
   });
 
   it("collects a file with more symbols than the function argument limit", async () => {
     const { Point, Range } = require("lumine");
-    const { encode } = require("../lib/symbol-packets");
+    const { encode } = require("../../lib/symbol-packets");
     const expected = Array.from({ length: 200000 }, (_, row) => ({
       name: `command-${row}`,
       position: new Point(row, 0),
@@ -777,34 +799,35 @@ describe("TreeSitterProvider", () => {
     });
     const provider = new TreeSitterProvider();
     const symbols = await provider.getDocumentSymbols(editor, { sourceId: "symbol-tree-sitter" });
-    expect(symbols.length).toBe(expected.length);
-    expect(symbols[0]).toEqual(expected[0]);
-    expect(symbols.at(-1)).toEqual(expected.at(-1));
-    expect(symbols[0]).not.toBe(expected[0]);
+    assert.equal(symbols.length, expected.length);
+    assert.deepEqual(symbols[0], expected[0]);
+    assert.deepEqual(symbols.at(-1), expected.at(-1));
+    assert.notEqual(symbols[0], expected[0]);
     provider.destroy();
   });
 
-  it("retires earlier subscriptions if the editor fails while wiring a request", async () => {
-    const dispose = jasmine.createSpy("dispose");
+  it("retires earlier subscriptions if the editor fails while wiring a request", async (t) => {
+    const dispose = t.mock.fn();
     const editor = queryEditor({
       onDidChangeGrammar: () => ({ dispose }),
       onDidChangePath() {
         throw new Error("editor detached");
       },
     });
-    await expectAsync(
+    await assert.rejects(
       provider.getDocumentSymbols(editor, {
         sourceId: "symbol-tree-sitter",
         timeoutMs: 10000,
       }),
-    ).toBeRejectedWithError("editor detached");
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(provider.pendingSymbolRequests.size).toBe(0);
+      (error) => error instanceof Error && error.message === "editor detached",
+    );
+    assert.equal(dispose.mock.callCount(), 1);
+    assert.equal(provider.pendingSymbolRequests.size, 0);
   });
 
-  it("retires an unresponsive path request on rename before touching a late reply", async () => {
-    const pending = Promise.withResolvers();
-    const read = jasmine.createSpy("path conversion");
+  it("retires an unresponsive path request on rename before touching a late reply", async (t) => {
+    const deferred = Promise.withResolvers();
+    const read = t.mock.fn();
     let renamed;
     const editor = queryEditor({
       getGrammar: () => ({ queryPaths: { tagsQuerySupportsLocalPath: true } }),
@@ -812,7 +835,7 @@ describe("TreeSitterProvider", () => {
         renamed = callback;
         return { dispose() {} };
       },
-      analyzeSyntax: () => pending.promise,
+      analyzeSyntax: () => deferred.promise,
     });
     const request = provider.getDocumentSymbolPath(editor, [0, 0], {
       sourceId: "symbol-tree-sitter",
@@ -821,12 +844,12 @@ describe("TreeSitterProvider", () => {
     renamed();
     try {
       await new Promise((resolve) => setImmediate(resolve));
-      expect(provider.pendingSymbolRequests.size).toBe(0);
+      assert.equal(provider.pendingSymbolRequests.size, 0);
     } finally {
-      pending.resolve({ map: read });
+      deferred.resolve({ map: read });
     }
-    await expectAsync(request).toBeResolvedTo(null);
-    expect(read).not.toHaveBeenCalled();
+    await assert.deepEqual(await request, null);
+    assert.ok(!(read.mock.callCount() > 0));
   });
 
   for (const event of [
@@ -835,11 +858,11 @@ describe("TreeSitterProvider", () => {
     "onDidChangePath",
     "onDidDestroy",
   ]) {
-    it(`discards a request invalidated by ${event} before reading captured nodes`, async () => {
+    it(`discards a request invalidated by ${event} before reading captured nodes`, async (t) => {
       let cancel;
       let finishCaptures;
       let requestedSignal;
-      const disposed = jasmine.createSpy("dispose");
+      const disposed = t.mock.fn();
       const subscribe = (callback) => {
         cancel = callback;
         return { dispose: disposed };
@@ -867,9 +890,9 @@ describe("TreeSitterProvider", () => {
         },
       ]);
 
-      await expectAsync(request).toBeResolvedTo(null);
-      expect(requestedSignal.aborted).toBe(true);
-      expect(disposed).toHaveBeenCalledTimes(1);
+      await assert.deepEqual(await request, null);
+      assert.equal(requestedSignal.aborted, true);
+      assert.equal(disposed.mock.callCount(), 1);
     });
   }
 
@@ -897,13 +920,13 @@ describe("TreeSitterProvider", () => {
       provider.getDocumentSymbols(editorFor("second"), { sourceId: "symbol-tree-sitter" }),
     ]);
 
-    expect(first.length).toBe(4096);
-    expect(second.length).toBe(4096);
-    expect(first[0].name).toBe("first0");
-    expect(first.at(-1).name).toBe("first4095");
-    expect(second[0].name).toBe("second0");
-    expect(second.at(-1).name).toBe("second4095");
-    expect(provider.pendingSymbolRequests.size).toBe(0);
+    assert.equal(first.length, 4096);
+    assert.equal(second.length, 4096);
+    assert.equal(first[0].name, "first0");
+    assert.equal(first.at(-1).name, "first4095");
+    assert.equal(second[0].name, "second0");
+    assert.equal(second.at(-1).name, "second4095");
+    assert.equal(provider.pendingSymbolRequests.size, 0);
   });
 
   it("stops a large organization after an edit at the next yield", async () => {
@@ -938,7 +961,7 @@ describe("TreeSitterProvider", () => {
                 id: index,
                 text: `command${index}`,
                 get range() {
-                  expect(signal.aborted).toBe(false);
+                  assert.equal(signal.aborted, false);
                   visited.add(index);
                   return new Range([index, 0], [index, 1]);
                 },
@@ -955,17 +978,15 @@ describe("TreeSitterProvider", () => {
     });
     setImmediate(() => changed());
 
-    await expectAsync(request).toBeResolvedTo(null);
-    expect(visited.size).toBeGreaterThan(0);
-    expect(visited.size).toBeLessThan(4096);
-    expect(outerController.signal.aborted).toBe(true);
-    expect(invalidations).toEqual([{ editor }]);
-    expect(provider.pendingSymbolRequests.size).toBe(0);
+    await assert.deepEqual(await request, null);
+    assert.ok(visited.size > 0);
+    assert.ok(visited.size < 4096);
+    assert.equal(outerController.signal.aborted, true);
+    assert.deepEqual(invalidations, [{ editor }]);
+    assert.equal(provider.pendingSymbolRequests.size, 0);
   });
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-
     const plainText = await lumine.packages.activatePackage("language-text");
     await plainText.resourceLoadPromise;
 
@@ -981,9 +1002,9 @@ describe("TreeSitterProvider", () => {
     ]);
 
     directory = lumine.project.getDirectories()[1];
-    fs.copySync(path.join(__dirname, "fixtures", "js"), lumine.project.getPaths()[1]);
+    fs.copySync(path.join(__dirname, "../../spec/fixtures", "js"), lumine.project.getPaths()[1]);
 
-    fs.copySync(path.join(__dirname, "fixtures", "ruby"), lumine.project.getPaths()[1]);
+    fs.copySync(path.join(__dirname, "../../spec/fixtures", "ruby"), lumine.project.getPaths()[1]);
   });
 
   describe("when a tree-sitter grammar is used for a file", () => {
@@ -994,34 +1015,34 @@ describe("TreeSitterProvider", () => {
     });
 
     it("is willing to provide symbols for the current file", () => {
-      expect(sourceScore(provider, editor)).toBe(0.999);
+      assert.equal(sourceScore(provider, editor), 0.999);
     });
 
     it("exposes only document symbol operations", () => {
-      expect(provider.searchWorkspaceSymbols).toBeUndefined();
-      expect(provider.getDefinitions).toBeUndefined();
+      assert.equal(provider.searchWorkspaceSymbols, undefined);
+      assert.equal(provider.getDefinitions, undefined);
     });
 
     it("provides all JavaScript functions", async () => {
       let symbols = await readDocumentSymbols(editor);
 
-      expect(symbols[0].name).toBe("quicksort");
-      expect(symbols[0].position.row).toEqual(0);
+      assert.equal(symbols[0].name, "quicksort");
+      assert.deepEqual(symbols[0].position.row, 0);
 
-      expect(symbols[1].name).toBe("sort");
-      expect(symbols[1].position.row).toEqual(1);
+      assert.equal(symbols[1].name, "sort");
+      assert.deepEqual(symbols[1].position.row, 1);
     });
 
-    it("invalidates symbols when the owner reloads a tags query without a source edit", async () => {
+    it("invalidates symbols when the owner reloads a tags query without a source edit", async (t) => {
       await readDocumentSymbols(editor);
       const revision = editor.getBuffer().getTextRevision();
-      const invalidate = jasmine.createSpy("invalidate");
+      const invalidate = t.mock.fn();
       const subscription = provider.onDidInvalidateDocumentSymbols(invalidate);
       try {
         await setQueryForTest(editor.getGrammar(), "tagsQuery", "");
-        await conditionPromise(() => invalidate.calls.count() > 0);
-        expect(editor.getBuffer().getTextRevision()).toBe(revision);
-        expect(await readDocumentSymbols(editor)).toEqual([]);
+        await conditionPromise(() => invalidate.mock.callCount() > 0);
+        assert.equal(editor.getBuffer().getTextRevision(), revision);
+        assert.deepEqual(await readDocumentSymbols(editor), []);
       } finally {
         subscription.dispose();
       }
@@ -1035,12 +1056,12 @@ describe("TreeSitterProvider", () => {
       editor.setGrammar(lumine.grammars.nullGrammar);
     });
 
-    it("declines the source without invoking syntax analysis", async () => {
-      expect(editor.getGrammar()).toBe(lumine.grammars.nullGrammar);
-      const analyze = spyOn(editor, "analyzeSyntax").and.callThrough();
-      expect(sourceScore(provider, editor)).toBe(false);
-      expect(await readDocumentSymbols(editor)).toBeNull();
-      expect(analyze).not.toHaveBeenCalled();
+    it("declines the source without invoking syntax analysis", async (t) => {
+      assert.equal(editor.getGrammar(), lumine.grammars.nullGrammar);
+      const analyze = t.mock.method(editor, "analyzeSyntax");
+      assert.equal(sourceScore(provider, editor), false);
+      assert.equal(await readDocumentSymbols(editor), null);
+      assert.ok(!(analyze.mock.callCount() > 0));
     });
   });
 
@@ -1048,9 +1069,9 @@ describe("TreeSitterProvider", () => {
     const editor = await lumine.workspace.open();
     editor.setGrammar(lumine.grammars.grammarForScopeName("text.plain"));
     editor.setText("There are no declarations or parser queries here.");
-    expect(editor.hasGrammarQuery("tagsQuery")).toBe(false);
+    assert.equal(editor.hasGrammarQuery("tagsQuery"), false);
     const source = provider.getDocumentSymbolSources(editor)[0];
-    expect(source).toEqual({
+    assert.deepEqual(source, {
       id: "symbol-tree-sitter",
       name: "Tree-sitter",
       shortLabel: "TS",
@@ -1058,16 +1079,17 @@ describe("TreeSitterProvider", () => {
       state: "ready",
       execution: "local",
     });
-    expect(await readDocumentSymbols(editor)).toEqual([]);
+    assert.deepEqual(await readDocumentSymbols(editor), []);
   });
 
-  it("declines surfaces that do not implement the complete editor query facade", async () => {
-    const incomplete = { getGrammarQueryCaptureGroups: jasmine.createSpy("captures") };
-    expect(provider.getDocumentSymbolSources(incomplete)).toEqual([]);
-    expect(
+  it("declines surfaces that do not implement the complete editor query facade", async (t) => {
+    const incomplete = { getGrammarQueryCaptureGroups: t.mock.fn() };
+    assert.deepEqual(provider.getDocumentSymbolSources(incomplete), []);
+    assert.equal(
       await provider.getDocumentSymbols(incomplete, { sourceId: "symbol-tree-sitter" }),
-    ).toBeNull();
-    expect(incomplete.getGrammarQueryCaptureGroups).not.toHaveBeenCalled();
+      null,
+    );
+    assert.ok(!(incomplete.getGrammarQueryCaptureGroups.mock.callCount() > 0));
   });
 
   describe("when the buffer is new and unsaved", () => {
@@ -1081,12 +1103,14 @@ describe("TreeSitterProvider", () => {
     });
 
     it("is willing to provide symbols", () => {
-      expect(sourceScore(provider, editor)).toBe(0.999);
+      assert.equal(sourceScore(provider, editor), 0.999);
     });
 
     describe("and has content", () => {
       beforeEach(async () => {
-        let text = fs.readFileSync(path.join(__dirname, "fixtures", "js", "sample.js")).toString();
+        let text = fs
+          .readFileSync(path.join(__dirname, "../../spec/fixtures", "js", "sample.js"))
+          .toString();
         editor.setText(text);
         await editor.whenGrammarSettled();
       });
@@ -1094,38 +1118,38 @@ describe("TreeSitterProvider", () => {
       it("provides symbols just as if the file were saved on disk", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("quicksort");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "quicksort");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("sort");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "sort");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
   });
 
   describe("when the file has multiple language layers", () => {
     beforeEach(async () => {
-      await lumine.packages.activatePackage(path.resolve(__dirname, "..", "..", "language-ruby"));
+      await lumine.packages.activatePackage(path.resolve(__dirname, "../../..", "language-ruby"));
       await lumine.workspace.open(directory.resolve("embed.rb"));
       editor = getEditor();
       await editor.whenGrammarSettled();
     });
 
     it("detects symbols across several layers", async () => {
-      expect(editor.hasGrammarQuery("tagsQuery")).toBe(true);
+      assert.equal(editor.hasGrammarQuery("tagsQuery"), true);
       const layers = await editor.analyzeSyntax(
-        require.resolve("./helpers/query-fixture"),
+        require.resolve("../../spec/helpers/query-fixture"),
         "layers",
       );
-      expect(layers).toEqual(jasmine.arrayWithExactContents(["source.ruby", "source.js"]));
+      assert.deepEqual([...layers].sort(), ["source.js", "source.ruby"]);
 
       let symbols = await readDocumentSymbols(editor);
 
-      expect(symbols[0].name).toBe("foo");
-      expect(symbols[0].position.row).toEqual(1);
+      assert.equal(symbols[0].name, "foo");
+      assert.deepEqual(symbols[0].position.row, 1);
 
-      expect(symbols[1].name).toBe("bar");
-      expect(symbols[1].position.row).toEqual(4);
+      assert.equal(symbols[1].name, "bar");
+      assert.deepEqual(symbols[1].position.row, 4);
     });
   });
 
@@ -1153,11 +1177,11 @@ describe("TreeSitterProvider", () => {
     it("can infer tag names from those captures", async () => {
       let symbols = await readDocumentSymbols(editor);
 
-      expect(symbols[0].name).toBe("quicksort");
-      expect(symbols[0].tag).toBe("function");
+      assert.equal(symbols[0].name, "quicksort");
+      assert.equal(symbols[0].tag, "function");
 
-      expect(symbols[1].name).toBe("sort");
-      expect(symbols[1].tag).toBe("function");
+      assert.equal(symbols[1].name, "sort");
+      assert.equal(symbols[1].tag, "function");
     });
   });
 
@@ -1189,14 +1213,17 @@ describe("TreeSitterProvider", () => {
 
     it("skips references when they are disabled in settings", async () => {
       let symbols = await readDocumentSymbols(editor);
-      expect(symbols.length).toBe(2);
+      assert.equal(symbols.length, 2);
     });
 
     it("includes references when they are enabled in settings", async () => {
       lumine.config.set("symbol-tree-sitter.includeReferences", true);
       let symbols = await readDocumentSymbols(editor);
-      expect(symbols.length).toBe(5);
-      expect(symbols.map((s) => s.tag)).toEqual(["function", "function", "call", "call", "call"]);
+      assert.equal(symbols.length, 5);
+      assert.deepEqual(
+        symbols.map((s) => s.tag),
+        ["function", "function", "call", "call", "call"],
+      );
     });
   });
 
@@ -1229,11 +1256,11 @@ describe("TreeSitterProvider", () => {
       it("assigns a `context` property on each symbol", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].context).toBe("something");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].context, "something");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].context).toBe("something");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].context, "something");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1255,13 +1282,13 @@ describe("TreeSitterProvider", () => {
       it("assigns a `context` property on each symbol containing the text of the referenced node", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("push");
-        expect(symbols[0].context).toBe("left");
-        expect(symbols[0].position.row).toEqual(6);
+        assert.equal(symbols[0].name, "push");
+        assert.equal(symbols[0].context, "left");
+        assert.deepEqual(symbols[0].position.row, 6);
 
-        expect(symbols[1].name).toBe("push");
-        expect(symbols[1].context).toBe("right");
-        expect(symbols[1].position.row).toEqual(6);
+        assert.equal(symbols[1].name, "push");
+        assert.equal(symbols[1].context, "right");
+        assert.deepEqual(symbols[1].position.row, 6);
       });
     });
 
@@ -1285,11 +1312,11 @@ describe("TreeSitterProvider", () => {
         let symbols = await readDocumentSymbols(editor);
         console.log("symbols:", symbols);
 
-        expect(symbols[0].icon).toBe("book");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].icon, "book");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].icon).toBe("book");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].icon, "book");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
 
       it("supersedes an `icon` property assigned by a tag", async () => {
@@ -1310,11 +1337,11 @@ describe("TreeSitterProvider", () => {
 
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].icon).toBe("book");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].icon, "book");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].icon).toBe("book");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].icon, "book");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
 
       it("supersedes an `icon` property inferred by its container", async () => {
@@ -1335,11 +1362,11 @@ describe("TreeSitterProvider", () => {
 
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].icon).toBe("book");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].icon, "book");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].icon).toBe("book");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].icon, "book");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1361,13 +1388,13 @@ describe("TreeSitterProvider", () => {
 
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].tag).toBe("class");
-        expect(symbols[0].icon).toBeNull();
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].tag, "class");
+        assert.equal(symbols[0].icon, null);
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].tag).toBe("class");
-        expect(symbols[1].icon).toBeNull();
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].tag, "class");
+        assert.equal(symbols[1].icon, null);
+        assert.deepEqual(symbols[1].position.row, 1);
       });
 
       it("supersedes the `tag` property inferred by its container", async () => {
@@ -1387,13 +1414,13 @@ describe("TreeSitterProvider", () => {
 
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].tag).toBe("class");
-        expect(symbols[0].icon).toBeNull();
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].tag, "class");
+        assert.equal(symbols[0].icon, null);
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].tag).toBe("class");
-        expect(symbols[1].icon).toBeNull();
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].tag, "class");
+        assert.equal(symbols[1].icon, null);
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1416,11 +1443,11 @@ describe("TreeSitterProvider", () => {
       it("strips the given text from each symbol", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("quicks");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "quicks");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("s");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "s");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1443,11 +1470,11 @@ describe("TreeSitterProvider", () => {
       it("prepends the given text to each symbol", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("Foo: quicksort");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "Foo: quicksort");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("Foo: sort");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "Foo: sort");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1471,11 +1498,11 @@ describe("TreeSitterProvider", () => {
       it("appends the given text to each symbol", async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("quicksort (foo)");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "quicksort (foo)");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("sort (foo)");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "sort (foo)");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1507,11 +1534,11 @@ describe("TreeSitterProvider", () => {
       it(`prepends the associated node's text to each symbol`, async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("quicksort");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "quicksort");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("quicksort.sort");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "quicksort.sort");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
 
@@ -1548,11 +1575,11 @@ describe("TreeSitterProvider", () => {
       it(`prepends the associated node's symbol name to each symbol`, async () => {
         let symbols = await readDocumentSymbols(editor);
 
-        expect(symbols[0].name).toBe("ROOT: quicksort");
-        expect(symbols[0].position.row).toEqual(0);
+        assert.equal(symbols[0].name, "ROOT: quicksort");
+        assert.deepEqual(symbols[0].position.row, 0);
 
-        expect(symbols[1].name).toBe("ROOT: quicksort.sort");
-        expect(symbols[1].position.row).toEqual(1);
+        assert.equal(symbols[1].name, "ROOT: quicksort.sort");
+        assert.deepEqual(symbols[1].position.row, 1);
       });
     });
   });

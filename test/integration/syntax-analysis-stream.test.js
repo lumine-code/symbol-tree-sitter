@@ -1,6 +1,8 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Point, Range } = require("lumine");
-const analysis = require("../lib/syntax-analysis");
-const { decode } = require("../lib/symbol-packets");
+const analysis = require("../../lib/syntax-analysis");
+const { decode } = require("../../lib/symbol-packets");
 
 function capture(name, text, id, row = 0) {
   return { name, node: { id, text, range: new Range([row, 0], [row, text.length]) } };
@@ -8,7 +10,6 @@ function capture(name, text, id, row = 0) {
 
 describe("Streaming symbol analysis", () => {
   beforeEach(() => {
-    jasmine.useRealClock();
     lumine.config.set("symbol-tree-sitter.includeReferences", false);
   });
 
@@ -17,7 +18,7 @@ describe("Streaming symbol analysis", () => {
     const packets = [];
     const context = {
       async *scanGrammarQueryCaptures(type) {
-        expect(type).toBe("tagsQuery");
+        assert.equal(type, "tagsQuery");
         yield { layerId: 0, last: false, captures: [capture("name", "standalone", 1)] };
         yield { layerId: 0, last: false, captures: [capture("definition.function", "first", 2)] };
         yield { layerId: 0, last: true, captures: [capture("name", "first", 2)] };
@@ -31,13 +32,16 @@ describe("Streaming symbol analysis", () => {
     );
     const dictionary = [];
     const symbols = packets.flatMap((packet) => decode(packet, dictionary, { Point, Range }));
-    expect(result).toEqual({ count: 3 });
-    expect(symbols.map(({ name }) => name)).toEqual(["first", "standalone", "second-layer"]);
+    assert.deepEqual(result, { count: 3 });
+    assert.deepEqual(
+      symbols.map(({ name }) => name),
+      ["first", "standalone", "second-layer"],
+    );
   });
 
-  it("publishes no packets if a scan fails after yielding captures", async () => {
+  it("publishes no packets if a scan fails after yielding captures", async (t) => {
     const controller = new AbortController();
-    const emit = jasmine.createSpy("emit");
+    const emit = t.mock.fn();
     const context = {
       async *scanGrammarQueryCaptures() {
         yield { layerId: 0, last: false, captures: [capture("name", "partial", 1)] };
@@ -46,29 +50,32 @@ describe("Streaming symbol analysis", () => {
         throw error;
       },
     };
-    await expectAsync(
+    await assert.rejects(
       analysis.symbols(context, {}, { signal: controller.signal, emit }),
-    ).toBeRejectedWithError("query budget exhausted");
-    expect(emit).not.toHaveBeenCalled();
+      (error) => error instanceof Error && error.message === "query budget exhausted",
+    );
+    assert.ok(!(emit.mock.callCount() > 0));
   });
 
-  it("rejects a truncated layer stream and never publishes its partial symbols", async () => {
+  it("rejects a truncated layer stream and never publishes its partial symbols", async (t) => {
     const controller = new AbortController();
-    const emit = jasmine.createSpy("emit");
+    const emit = t.mock.fn();
     const context = {
       async *scanGrammarQueryCaptures() {
         yield { layerId: 0, last: false, captures: [capture("name", "partial", 1)] };
       },
     };
-    await expectAsync(
+    await assert.rejects(
       analysis.symbols(context, {}, { signal: controller.signal, emit }),
-    ).toBeRejectedWithError("Syntax capture scan ended without completion");
-    expect(emit).not.toHaveBeenCalled();
+      (error) =>
+        error instanceof Error && error.message === "Syntax capture scan ended without completion",
+    );
+    assert.ok(!(emit.mock.callCount() > 0));
   });
 
-  it("does not inspect subsequent captures after cancellation", async () => {
+  it("does not inspect subsequent captures after cancellation", async (t) => {
     const controller = new AbortController();
-    const emit = jasmine.createSpy("emit");
+    const emit = t.mock.fn();
     const context = {
       async *scanGrammarQueryCaptures() {
         yield { layerId: 0, last: false, captures: [capture("name", "first", 1)] };
@@ -86,9 +93,7 @@ describe("Streaming symbol analysis", () => {
         };
       },
     };
-    await expectAsync(
-      analysis.symbols(context, {}, { signal: controller.signal, emit }),
-    ).toBeRejected();
-    expect(emit).not.toHaveBeenCalled();
+    await assert.rejects(analysis.symbols(context, {}, { signal: controller.signal, emit }));
+    assert.ok(!(emit.mock.callCount() > 0));
   });
 });

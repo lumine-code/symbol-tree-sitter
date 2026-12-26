@@ -21,6 +21,7 @@
   "files": [
     "lib",
     "spec",
+    "test/integration",
     "THIRD_PARTY_NOTICES"
   ],
   "engines": {
@@ -32,7 +33,7 @@
     "language-ruby"
   ],
   "scripts": {
-    "test": "lumine --test spec",
+    "test": "lumine --test test/integration",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

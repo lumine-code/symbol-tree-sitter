@@ -1,7 +1,9 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Point, Range } = require("lumine");
-const CaptureOrganizer = require("../lib/capture-organizer");
-const WorkBudget = require("../lib/work-budget");
-const sortSymbols = require("../lib/sort-symbols");
+const CaptureOrganizer = require("../../lib/capture-organizer");
+const WorkBudget = require("../../lib/work-budget");
+const sortSymbols = require("../../lib/sort-symbols");
 
 const node = (id, row, text, endRow = row) => ({
   id,
@@ -11,7 +13,6 @@ const node = (id, row, text, endRow = row) => ({
 
 describe("CaptureOrganizer cooperative processing", () => {
   beforeEach(() => {
-    jasmine.useRealClock();
     lumine.config.set("symbol-tree-sitter.includeReferences", false);
   });
 
@@ -44,10 +45,10 @@ describe("CaptureOrganizer cooperative processing", () => {
       yieldTask: async () => yields++,
     });
 
-    expect(yields).toBeGreaterThan(0);
-    expect(asynchronous).toEqual(synchronous);
-    expect(asynchronous.map(({ name }) => name)).toContain("outer.inner");
-    expect(asynchronous.map(({ name }) => name)).toContain("standalone");
+    assert.ok(yields > 0);
+    assert.deepEqual(asynchronous, synchronous);
+    assert.ok(asynchronous.map(({ name }) => name).includes("outer.inner"));
+    assert.ok(asynchronous.map(({ name }) => name).includes("standalone"));
   });
 
   it("stops before reading more syntax nodes after cancellation during a yield", async () => {
@@ -58,12 +59,12 @@ describe("CaptureOrganizer cooperative processing", () => {
       node: {
         id: index,
         get range() {
-          expect(controller.signal.aborted).toBe(false);
+          assert.equal(controller.signal.aborted, false);
           reads++;
           return new Range([index, 0], [index, 1]);
         },
         get text() {
-          expect(controller.signal.aborted).toBe(false);
+          assert.equal(controller.signal.aborted, false);
           return "x";
         },
       },
@@ -74,9 +75,9 @@ describe("CaptureOrganizer cooperative processing", () => {
       yieldTask: async () => controller.abort(),
     });
 
-    expect(symbols).toBeNull();
-    expect(reads).toBeGreaterThan(0);
-    expect(reads).toBeLessThan(captures.length);
+    assert.equal(symbols, null);
+    assert.ok(reads > 0);
+    assert.ok(reads < captures.length);
   });
 
   it("preserves nested definitions and recursive names across every batch boundary", async () => {
@@ -104,9 +105,9 @@ describe("CaptureOrganizer cooperative processing", () => {
       for (let start = 0; start < captures.length; start += size) {
         const last = start + size >= captures.length;
         const symbols = await organizer.processBatch(captures.slice(start, start + size), { last });
-        expect(symbols).toEqual(last ? expected : []);
+        assert.deepEqual(symbols, last ? expected : []);
       }
-      expect(organizer.activeContainers).toEqual([]);
+      assert.deepEqual(organizer.activeContainers, []);
     }
   });
 
@@ -118,24 +119,24 @@ describe("CaptureOrganizer cooperative processing", () => {
         { name: "definition.method", node: value },
         { name: "name", node: value },
       ]);
-      expect(organizer.activeContainers.length).toBe(1);
+      assert.equal(organizer.activeContainers.length, 1);
       const active = organizer.activeContainers[0];
-      expect(active.node).toBeUndefined();
-      expect(active.capture).toBeUndefined();
-      expect(active.captureFields instanceof Set).toBe(true);
-      expect(active.nameCapture.node).toBeNull();
-      expect(active.nameCapture.capture).toBeUndefined();
+      assert.equal(active.node, undefined);
+      assert.equal(active.capture, undefined);
+      assert.equal(active.captureFields instanceof Set, true);
+      assert.equal(active.nameCapture.node, null);
+      assert.equal(active.nameCapture.capture, undefined);
       for (const symbol of organizer.definitions) {
-        expect(Object.getPrototypeOf(symbol)).toBe(Object.prototype);
-        expect(symbol.node).toBeUndefined();
-        expect(symbol.capture).toBeUndefined();
+        assert.equal(Object.getPrototypeOf(symbol), Object.prototype);
+        assert.equal(symbol.node, undefined);
+        assert.equal(symbol.capture, undefined);
       }
     }
     const symbols = await organizer.processBatch([], { last: true });
-    expect(symbols.length).toBe(100);
-    expect(organizer.nameCache.size).toBe(100);
+    assert.equal(symbols.length, 100);
+    assert.equal(organizer.nameCache.size, 100);
     organizer.clear();
-    expect(organizer.nameCache.size).toBe(0);
+    assert.equal(organizer.nameCache.size, 0);
   });
 
   it("reads the symbol base text once for full and short names", () => {
@@ -150,9 +151,9 @@ describe("CaptureOrganizer cooperative processing", () => {
     const symbols = new CaptureOrganizer().process([
       { name: "name", node: value, setProperties: { "symbol.prepend": "prefix." } },
     ]);
-    expect(reads).toBe(1);
-    expect(symbols[0].name).toBe("prefix.name");
-    expect(symbols[0].shortName).toBe("name");
+    assert.equal(reads, 1);
+    assert.equal(symbols[0].name, "prefix.name");
+    assert.equal(symbols[0].shortName, "name");
   });
 
   it("rejects oversized name, context and prefix nodes before reading their text", () => {
@@ -176,9 +177,9 @@ describe("CaptureOrganizer cooperative processing", () => {
       } catch (error) {
         failure = error;
       }
-      expect(failure.name).toBe("QueryBudgetExceeded");
-      expect(failure.code).toBe("ERR_SYNTAX_QUERY_BUDGET");
-      expect(failure.reason).toBe("symbol-text-limit");
+      assert.equal(failure.name, "QueryBudgetExceeded");
+      assert.equal(failure.code, "ERR_SYNTAX_QUERY_BUDGET");
+      assert.equal(failure.reason, "symbol-text-limit");
     }
   });
 
@@ -186,14 +187,19 @@ describe("CaptureOrganizer cooperative processing", () => {
     const value = node(1, 0, "x".repeat(65536));
     value.startIndex = 0;
     value.endIndex = 65536;
-    expect(new CaptureOrganizer().process([{ name: "name", node: value }])[0].name.length).toBe(
+    assert.equal(
+      new CaptureOrganizer().process([{ name: "name", node: value }])[0].name.length,
       65536,
     );
-    expect(() =>
-      new CaptureOrganizer().process([
-        { name: "name", node: value, setProperties: { "symbol.append": "x" } },
-      ]),
-    ).toThrowError("Symbol text exceeds the syntax analysis budget.");
+    assert.throws(
+      () =>
+        new CaptureOrganizer().process([
+          { name: "name", node: value, setProperties: { "symbol.append": "x" } },
+        ]),
+      (error) =>
+        error instanceof Error &&
+        error.message === "Symbol text exceeds the syntax analysis budget.",
+    );
   });
 
   it("yields while converting completed containers to plain symbols", async () => {
@@ -213,8 +219,8 @@ describe("CaptureOrganizer cooperative processing", () => {
       },
     });
 
-    expect(symbols.length).toBe(100);
-    expect(conversionYields).toBeGreaterThan(0);
+    assert.equal(symbols.length, 100);
+    assert.ok(conversionYields > 0);
   });
 
   it("sorts large symbol lists in slices with stable equal-position order", async () => {
@@ -229,8 +235,8 @@ describe("CaptureOrganizer cooperative processing", () => {
       new WorkBudget({ sliceMillis: 0, yieldTask: async () => yields++ }),
     );
 
-    expect(result).toEqual(expected);
-    expect(yields).toBeGreaterThan(1);
+    assert.deepEqual(result, expected);
+    assert.ok(yields > 1);
   });
 
   it("can cancel during the final sort without publishing partial results", async () => {
@@ -250,7 +256,7 @@ describe("CaptureOrganizer cooperative processing", () => {
       }),
     );
 
-    expect(result).toBeNull();
-    expect(yields).toBe(4);
+    assert.equal(result, null);
+    assert.equal(yields, 4);
   });
 });

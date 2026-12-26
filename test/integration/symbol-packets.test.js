@@ -1,5 +1,7 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Point, Range } = require("lumine");
-const { encode, decode } = require("../lib/symbol-packets");
+const { encode, decode } = require("../../lib/symbol-packets");
 
 describe("Syntax symbol packets", () => {
   it("round trips transferred batches with shared labels and optional fields", () => {
@@ -17,14 +19,14 @@ describe("Syntax symbol packets", () => {
       const transferred = structuredClone(packet, {
         transfer: [packet.coordinates.buffer, packet.labels.buffer],
       });
-      expect(packet.coordinates.byteLength).toBe(0);
+      assert.equal(packet.coordinates.byteLength, 0);
       results.push(...decode(transferred, receivedDictionary, { Point, Range }));
     }
-    expect(results).toEqual(symbols);
-    expect(receivedDictionary.length).toBe(7);
-    expect(Object.hasOwn(results[0], "icon")).toBeTrue();
-    expect(Object.hasOwn(results[1], "icon")).toBeTrue();
-    expect(Object.hasOwn(results[2], "icon")).toBeFalse();
+    assert.deepEqual(results, symbols);
+    assert.equal(receivedDictionary.length, 7);
+    assert.equal(Object.hasOwn(results[0], "icon"), true);
+    assert.equal(Object.hasOwn(results[1], "icon"), true);
+    assert.equal(Object.hasOwn(results[2], "icon"), false);
   });
 
   it("rejects invalid lengths, coordinates and dictionary references", () => {
@@ -37,12 +39,21 @@ describe("Syntax symbol packets", () => {
       );
     const badLength = packet();
     badLength.labels = new Int32Array(0);
-    expect(() => decode(badLength, [], { Point, Range })).toThrowError(/Invalid symbol packet/);
+    assert.throws(
+      () => decode(badLength, [], { Point, Range }),
+      (error) => error instanceof Error && /Invalid symbol packet/.test(error.message),
+    );
     const badPoint = packet();
     badPoint.coordinates[0] = NaN;
-    expect(() => decode(badPoint, [], { Point, Range })).toThrowError(/coordinate/);
+    assert.throws(
+      () => decode(badPoint, [], { Point, Range }),
+      (error) => error instanceof Error && /coordinate/.test(error.message),
+    );
     const badLabel = packet();
     badLabel.labels[0] = 99;
-    expect(() => decode(badLabel, [], { Point, Range })).toThrowError(/dictionary index/);
+    assert.throws(
+      () => decode(badLabel, [], { Point, Range }),
+      (error) => error instanceof Error && /dictionary index/.test(error.message),
+    );
   });
 });
