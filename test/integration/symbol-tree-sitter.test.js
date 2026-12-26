@@ -293,10 +293,7 @@ describe("TreeSitterProvider", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    assert.deepEqual(
-      invalidate.mock.calls.map((call) => call.arguments),
-      [[{ editor }]],
-    );
+    assert.deepEqual(globalThis.callArgs(invalidate), [[{ editor }]]);
     assert.equal(sourceScore(provider, editor), 0.999);
     provider.destroy();
   });
@@ -696,10 +693,7 @@ describe("TreeSitterProvider", () => {
       editor.getBuffer().append("// changed source\n");
       assert.equal(textChanged.mock.callCount(), 1);
       assert.equal(requestedSignal.aborted, true);
-      assert.deepEqual(
-        invalidated.mock.calls.map((call) => call.arguments),
-        [[{ editor }]],
-      );
+      assert.deepEqual(globalThis.callArgs(invalidated), [[{ editor }]]);
       release({ count: 0 });
       await assert.deepEqual(await editedRequest, null);
     } finally {
