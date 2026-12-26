@@ -2,7 +2,6 @@ const { mock, beforeEach, describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp");
 let TreeSitterProvider;
 beforeEach(() => {
   TreeSitterProvider = require("../../lib/tree-sitter-provider");
@@ -991,8 +990,8 @@ describe("TreeSitterProvider", () => {
     provider = new TreeSitterProvider();
 
     lumine.project.setPaths([
-      temp.mkdirSync("other-dir-"),
-      temp.mkdirSync("symbol-tree-sitter-spec-"),
+      globalThis.createTempDirectory("other-dir-"),
+      globalThis.createTempDirectory("symbol-tree-sitter-spec-"),
     ]);
 
     directory = lumine.project.getDirectories()[1];
